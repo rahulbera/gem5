@@ -214,6 +214,50 @@ def _pick_release(args):
     # Feature-envelope law: restore CPU features must EQUAL snapshot CPU
     # features (too few -> Undefined storms [DIT]; too many -> live PAuth
     # poisons unsigned frames / SME FA64 panics).
+    #
+    # Exception: --release kvm-host restores QPoints snapshots (QEMU/KVM
+    # captures on Graviton3, Neoverse V1, validated with gem5 25.1.0.1),
+    # and the law does not hold for them. The release is ArmDefaultRelease
+    # minus the drop set below (what the capture CPU lacks, the v26
+    # additions included). Every difference below already existed under
+    # 25.1.0.1. Lines read "captured -> gem5". Unless noted, the kernel
+    # read the register once at boot and keeps that copy. Field decode and
+    # evidence: the commit note drop-v26-added-cpu-features-from-the-
+    # kvm-host-release in docs/commit-notes/.
+    #
+    # Overwritten at restore by the configured value (a warning is logged):
+    #   ID_AA64PFR0_EL1  EL1-3 AArch64 only -> +AArch32; SEL2 0 -> 1;
+    #                    GIC (reset value), RAS, CSV2/3 -> 0.
+    # Template or hard-wired value in place of the capture's:
+    #   CTR_EL0     DIC/IDC 1 -> 0. Also read live: userspace runs extra
+    #               cache maintenance, which gem5 executes.
+    #   MIDR_EL1    Neoverse V1 -> Cortex-A57. Also read live (emulated at
+    #               EL0): userspace may pick another tuned routine, same
+    #               results. Deferred: rewrite midr/vpidr in m5.cpt copies.
+    #   MPIDR_EL1   U bit 0 -> 1 (VMPIDR_EL2). Read at boot, hotplug and
+    #               suspend only; EL0 reads emulate a constant.
+    #   REVIDR_EL1  0x1 -> 0. EL0 reads emulate 0.
+    #   ID_PFR1     GIC 3, GenTimer 1 -> 0; Virt, Security, ProgMod
+    #               0 -> 1. AArch32 view, compat EL0 only.
+    #   ID_PFR2     SSBS, CSV3 1 -> 0 (not modelled: guest reads 0).
+    #   ID_MMFR3    PAN 2 -> 0.  ID_MMFR4  HPDS 2, CnP 1, XNX 1, AC2 1 -> 0.
+    #   MVFR0_EL1   FPShVec 0 -> 1.
+    #   MVFR1_EL1   SIMDHP 2 -> 1, FPHP 3 -> 1, SIMDFMAC 1 -> 0.
+    #   CLIDR_EL1   0x1000004 -> 0 (no cache levels). EL0 cannot read it.
+    # Release vs capture (the other ID registers are restored as captured):
+    #   SHA512, SHA3, SM3, SM4, RNDR: advertised, not in the release
+    #     (Undefined if executed). DC CVAP/CVADP (DPB) and STLUR* (LRCPC2):
+    #     advertised, not implemented in gem5 (no release closes it). The
+    #     traced restores took no UndefinedInstruction. See the note.
+    #   PA width: PARange = 5 (48 bit) as captured; gem5 models 40. No
+    #     effect: no guest PA reaches 2^40, no address-size fault.
+    #   HAFDBS (ID_AA64MMFR1_EL1.HAFDBS = 2, TCR_EL1.HA/HD = 1): not
+    #     modelled. gem5 takes access-flag and write-permission faults the
+    #     kernel resolves in software: right results, extra kernel work.
+    #   PMU: DFR0 says PMUv3p4, none is configured. Registers read 0 and
+    #     ignore writes (warning); the traced restores never touched it.
+    #   In the release, not captured: SEL2, TTST, LVA, LPA, XS, FLAGM2,
+    #     TLBIOS/TLBIRANGE, HCX, FGT. Inert: the guest booted without them.
     if args.gen_ref:
         return ArmDefaultRelease()
     if args.release == "kvm-host":
@@ -231,7 +275,15 @@ def _pick_release(args):
             "FEAT_SVE2p1",
             "FEAT_F32MM",
             "FEAT_F64MM",
+            "FEAT_SVE_B16B16",
             "FEAT_SME",
+            "FEAT_SME_F64F64",
+            "FEAT_SME_I16I64",
+            "FEAT_SME2",
+            "FEAT_SME2p1",
+            "FEAT_SME_B16B16",
+            "FEAT_SME_F16F16",
+            "FEAT_WFxT",
         }
         # NB: the class list holds ArmExtension OBJECTS -- compare by
         # str(), a raw `e not in drop` string-set filters nothing.

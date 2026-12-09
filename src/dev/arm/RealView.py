@@ -1867,7 +1867,6 @@ class QEMU_Virt(RealView):
         int_base=35,
         int_count=4,
     )
-    pci_bus = PciBus()
 
     io_voltage = VoltageDomain(voltage="3.3V")
     fixed_clock24MHz = FixedClock(clock="24MHz")
@@ -1893,21 +1892,21 @@ class QEMU_Virt(RealView):
         self._num_pci_dev += 1
         device.pci_dev = self._num_pci_dev
         device.pci_func = 0
-        self._attach_pci_device(device, self.pci_host, self.pci_bus)
+        self.pci_host.connect_device(device)
 
+    # gem5 v26 moved the PCI bus into the host (PciHost.internal_bus) and
+    # replaced the port helpers with these calls, as in VExpress_GEM5_Base.
     def _attach_pci(self, devices, bus, dma_ports=None):
-        self.pci_bus.cpu_side_ports = self.pci_host.down_request_port()
-        self.pci_bus.default = self.pci_host.down_response_port()
-        self.pci_bus.config_error_port = self.pci_host.config_error.pio
+        self.pci_host.internal_connect()
 
-        bus.mem_side_ports = self.pci_host.up_response_port()
         if dma_ports is None:
-            bus.cpu_side_ports = self.pci_host.up_request_port()
+            self.pci_host.connect_upper_bus(bus, True)
         else:
-            dma_ports.append(self.pci_host.up_request_port())
+            pci_dma = self.pci_host.connect_upper_bus(bus, False)
+            dma_ports.append(pci_dma)
 
         for d in devices:
-            self._attach_pci_device(d, self.pci_host, self.pci_bus)
+            self.pci_host.connect_device(d)
 
     def setupBootLoader(self, cur_sys, loc, boot_loader=None):
         if boot_loader is None:

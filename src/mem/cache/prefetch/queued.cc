@@ -176,12 +176,13 @@ Queued::notify(const CacheAccessProbeArg &acc, const PrefetchInfo &pfi)
     const PacketPtr pkt = acc.pkt;
     const CacheAccessor &cache = acc.cache;
 
+    // Writebacks and the like carry no PC, and getPC() asserts on them
     if (pfi.isCacheMiss()) {
-        DPRINTF(HWPrefetch, "Notify miss pc=%#x addr=%#x\n", pfi.getPC(),
-                pfi.getAddr());
+        DPRINTF(HWPrefetch, "Notify miss pc=%#x addr=%#x\n",
+                pfi.hasPC() ? pfi.getPC() : 0, pfi.getAddr());
     } else {
-        DPRINTF(HWPrefetch, "Notify hit pc=%#x addr=%#x\n", pfi.getPC(),
-                pfi.getAddr());
+        DPRINTF(HWPrefetch, "Notify hit pc=%#x addr=%#x\n",
+                pfi.hasPC() ? pfi.getPC() : 0, pfi.getAddr());
     }
 
     // Squash queued prefetches if demand miss to same line

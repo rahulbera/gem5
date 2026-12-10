@@ -34,7 +34,8 @@ than the run mode lives here so the drivers cannot drift apart:
   * the DRAM model presets (``MEM_FACTORIES``) and ``--clk-freq`` /
     ``--mem-type`` / ``--mem-size``,
   * the front-end / prefetcher ablation switches (``--disable-fdp``,
-    ``--disable-l1d-prefetch``, ``--disable-l2-prefetch``),
+    ``--disable-l1d-prefetch``, ``--disable-l2-prefetch``,
+    ``--l2-prefetcher``),
   * ``--progress-interval``,
   * the garfield knobs (``--ghost-exec`` and the ``--use-mrn`` / ``--mrn-*``
     memory-rename-predictor family).
@@ -61,6 +62,8 @@ from gem5.components.memory.single_channel import (
     DIMM_DDR5_8400,
     SingleChannelDDR4_2400,
 )
+
+from .cache_hierarchy import L2_PREFETCHERS
 
 MEM_FACTORIES = {
     "DDR4_2400": SingleChannelDDR4_2400,
@@ -122,7 +125,17 @@ def add_common_args(
     prefetch.add_argument(
         "--disable-l2-prefetch",
         action="store_true",
-        help="Disable the L2 BOP prefetcher.",
+        help="Disable the L2 prefetcher (equivalent to --l2-prefetcher none).",
+    )
+    prefetch.add_argument(
+        "--l2-prefetcher",
+        nargs="*",
+        default=None,
+        metavar="PF",
+        help="L2 prefetcher(s) to enable (space- or comma-separated list "
+        f"from: {', '.join(L2_PREFETCHERS)}; or 'none' / empty to disable). "
+        "One name attaches that prefetcher directly; multiple names enable "
+        "all of them via MultiPrefetcher. Omitted = default (bop).",
     )
 
     garfield = parser.add_argument_group("garfield")
@@ -333,16 +346,65 @@ def make_memory(args):
     return MEM_FACTORIES[args.mem_type](size=args.mem_size)
 
 
+def resolve_l2_prefetchers(args):
+    """Resolve the active L2 prefetcher list from ``args``.
+
+    Returns a list of lowercase prefetcher names (empty list = disabled).
+    """
+    if args.l2_prefetcher is None:
+        return [] if args.disable_l2_prefetch else ["bop"]
+
+    tokens = []
+    for item in args.l2_prefetcher:
+        for part in item.split(","):
+            tok = part.strip().lower()
+            if tok:
+                tokens.append(tok)
+
+    if not tokens or tokens == ["none"]:
+        return []
+
+    if "none" in tokens:
+        raise SystemExit(
+            "--l2-prefetcher cannot combine 'none' with other prefetchers: "
+            f"{tokens}"
+        )
+
+    if args.disable_l2_prefetch:
+        raise SystemExit(
+            "--disable-l2-prefetch conflicts with non-empty --l2-prefetcher "
+            f"{tokens}"
+        )
+
+    unknown = [tok for tok in tokens if tok not in L2_PREFETCHERS]
+    if unknown:
+        raise SystemExit(
+            f"Unknown --l2-prefetcher value(s): {', '.join(unknown)}. "
+            f"Supported: {', '.join(L2_PREFETCHERS)}, none"
+        )
+
+    seen = set()
+    dupes = [tok for tok in tokens if tok in seen or seen.add(tok)]
+    if dupes:
+        raise SystemExit(
+            f"Duplicate --l2-prefetcher value(s): {', '.join(dupes)}"
+        )
+
+    return tokens
+
+
 def cache_kwargs(args):
     """The NeoverseV2CacheHierarchy ablation kwargs implied by ``args``.
 
     Returned as a dict rather than a built hierarchy so a driver can feed
     them to a subclass (the FS restore wraps the hierarchy to rebind FDP).
     """
+    l2_pfs = resolve_l2_prefetchers(args)
     return {
         "enable_fdp": not args.disable_fdp,
         "enable_l1d_prefetch": not args.disable_l1d_prefetch,
-        "enable_l2_prefetch": not args.disable_l2_prefetch,
+        "enable_l2_prefetch": bool(l2_pfs),
+        "l2_prefetchers": l2_pfs,
     }
 
 
@@ -461,11 +523,13 @@ def _vp_banner(args):
 
 def describe(args):
     """The machine banner lines implied by the shared knobs."""
+    l2_pfs = resolve_l2_prefetchers(args)
+    l2_desc = "+".join(l2_pfs) if l2_pfs else "off"
     return [
         f"  caches   : L1I/L1D 64KiB, L2 2MiB | "
         f"FDP={'off' if args.disable_fdp else 'on'}, "
         f"L1Dpf={'off' if args.disable_l1d_prefetch else 'on'}, "
-        f"L2pf={'off' if args.disable_l2_prefetch else 'on'}",
+        f"L2pf={l2_desc}",
         f"  dram     : {args.mem_type} @ {args.mem_size}",
         f"  mrn      : "
         f"{_mrn_banner(args)}"

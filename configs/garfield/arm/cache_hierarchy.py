@@ -27,16 +27,32 @@
 """Neoverse V2 classic cache hierarchy for the garfield ARM SE config.
 
 Per core: private L1I (with FDP + tagged instruction prefetch), L1D (with
-the Stride+SMS stack from the L1D class), a private L2 (with the BOP
-prefetcher from the L2 class), and an MMU/page-table-walker cache, all
-behind a per-core L2 crossbar. Prefetching is controlled by the three
-constructor flags (enable_fdp / enable_l1d_prefetch / enable_l2_prefetch).
+the Stride+SMS stack from the L1D class), a private L2 (configurable
+prefetcher list, defaulting to BOP from the L2 class), and an
+MMU/page-table-walker cache, all behind a per-core L2 crossbar.
+Prefetching is controlled by the constructor flags
+(enable_fdp / enable_l1d_prefetch / enable_l2_prefetch / l2_prefetchers).
 """
 
+from typing import (
+    Optional,
+    Sequence,
+)
+
 from m5.objects import (
+    AMPMPrefetcher,
+    BOPPrefetcher,
+    DCPTPrefetcher,
     FetchDirectedPrefetcher,
     L2XBar,
     MultiPrefetcher,
+    PythiaPrefetcher,
+    SBOOEPrefetcher,
+    SignaturePathPrefetcher,
+    SignaturePathPrefetcherV2,
+    SlimAMPMPrefetcher,
+    SmsPrefetcher,
+    StridePrefetcher,
     TaggedPrefetcher,
 )
 from m5.params import NULL
@@ -51,6 +67,36 @@ from gem5.components.cachehierarchies.classic.private_l1_private_l2_cache_hierar
 
 from . import neoverse_v2
 
+L2_PREFETCHER_FACTORIES = {
+    "ampm": AMPMPrefetcher,
+    "bop": BOPPrefetcher,
+    "dcpt": DCPTPrefetcher,
+    "pythia": PythiaPrefetcher,
+    "sbooe": SBOOEPrefetcher,
+    "slimampm": SlimAMPMPrefetcher,
+    "sms": SmsPrefetcher,
+    "spp": SignaturePathPrefetcher,
+    "sppv2": SignaturePathPrefetcherV2,
+    "stride": StridePrefetcher,
+    "tagged": TaggedPrefetcher,
+}
+
+L2_PREFETCHERS = tuple(L2_PREFETCHER_FACTORIES.keys())
+
+
+def _make_l2_prefetcher(names: Sequence[str]):
+    """Build the L2 prefetcher SimObject for ``names``.
+
+    Empty list -> ``NULL``; single name -> that prefetcher directly;
+    multiple names -> ``MultiPrefetcher`` combining all of them.
+    """
+    if not names:
+        return NULL
+    objs = [L2_PREFETCHER_FACTORIES[name]() for name in names]
+    if len(objs) == 1:
+        return objs[0]
+    return MultiPrefetcher(prefetchers=objs)
+
 
 class NeoverseV2CacheHierarchy(PrivateL1PrivateL2CacheHierarchy):
     """Neoverse V2 private L1/L2 hierarchy with prefetcher toggles."""
@@ -60,13 +106,31 @@ class NeoverseV2CacheHierarchy(PrivateL1PrivateL2CacheHierarchy):
         enable_fdp: bool = True,
         enable_l1d_prefetch: bool = True,
         enable_l2_prefetch: bool = True,
+        l2_prefetchers: Optional[Sequence[str]] = None,
     ) -> None:
         # Sizes here are unused (incorporate_cache builds the real caches
         # from the neoverse_v2 classes); passed for documentation only.
         super().__init__(l1d_size="64KiB", l1i_size="64KiB", l2_size="2MiB")
         self._enable_fdp = enable_fdp
         self._enable_l1d_prefetch = enable_l1d_prefetch
-        self._enable_l2_prefetch = enable_l2_prefetch
+        if l2_prefetchers is not None:
+            resolved = [name.lower() for name in l2_prefetchers]
+            unknown = [
+                name
+                for name in resolved
+                if name not in L2_PREFETCHER_FACTORIES
+            ]
+            if unknown:
+                raise ValueError(
+                    f"Unknown L2 prefetcher(s): {', '.join(unknown)}. "
+                    f"Supported: {', '.join(L2_PREFETCHERS)}"
+                )
+            self._l2_prefetchers = resolved
+        elif enable_l2_prefetch:
+            self._l2_prefetchers = ["bop"]
+        else:
+            self._l2_prefetchers = []
+        self._enable_l2_prefetch = bool(self._l2_prefetchers)
 
     def incorporate_cache(self, board: AbstractBoard) -> None:
         num_cores = board.get_processor().get_num_cores()
@@ -104,10 +168,11 @@ class NeoverseV2CacheHierarchy(PrivateL1PrivateL2CacheHierarchy):
             if not self._enable_l1d_prefetch:
                 self.l1dcaches[i].prefetcher = NULL
 
-            # L2 BOP prefetcher is defined on the L2 class; detach it for
-            # ablation.
-            if not self._enable_l2_prefetch:
-                self.l2caches[i].prefetcher = NULL
+            # L2 prefetcher(s): empty disables, one attaches directly,
+            # multiple attach via MultiPrefetcher.
+            self.l2caches[i].prefetcher = _make_l2_prefetcher(
+                self._l2_prefetchers
+            )
 
         if board.has_coherent_io():
             self._setup_io_cache(board)

@@ -1202,7 +1202,8 @@ Walker::WalkerState::sendPackets()
 PacketPtr
 Walker::WalkerState::createReqPacket(Addr paddr, MemCmd cmd, size_t bytes)
 {
-    Request::Flags flags = Request::PHYSICAL;
+    // Later reads and the accessed/dirty write-back inherit these flags.
+    Request::Flags flags = Request::PHYSICAL | Request::PT_WALK;
     RequestPtr request = std::make_shared<Request>(
         paddr, bytes, flags, walker->requestorId);
     PacketPtr pkt = new Packet(request, cmd);

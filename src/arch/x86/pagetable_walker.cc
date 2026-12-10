@@ -601,7 +601,8 @@ Walker::WalkerState::setupWalk(Addr vaddr)
     nextState = Ready;
     entry.vaddr = vaddr;
 
-    Request::Flags flags = Request::PHYSICAL;
+    // Later reads and the accessed/dirty write-back inherit these flags.
+    Request::Flags flags = Request::PHYSICAL | Request::PT_WALK;
 
     // PCD can't be used if CR4.PCIDE=1 [sec 2.5
     // of Intel's Software Developer's manual]

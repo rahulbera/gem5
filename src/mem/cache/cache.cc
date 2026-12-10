@@ -395,6 +395,11 @@ Cache::handleTimingReqMiss(PacketPtr pkt, CacheBlk *blk, Tick forward_time,
                                                     pkt->req->getSize(),
                                                     pkt->req->getFlags(),
                                                     pkt->req->requestorId());
+            // Keep the PC so that caches and prefetchers below the L1D
+            // see the PC of the software prefetch.
+            if (pkt->req->hasPC()) {
+                req->setPC(pkt->req->getPC());
+            }
             pf = new Packet(req, pkt->cmd);
             pf->allocate();
             assert(pf->matchAddr(pkt));

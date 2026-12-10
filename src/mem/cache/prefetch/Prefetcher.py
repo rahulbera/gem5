@@ -602,6 +602,139 @@ class BOPPrefetcher(QueuedPrefetcher):
     on_inst = False
 
 
+class PythiaPrefetcher(QueuedPrefetcher):
+    """Pythia, a prefetcher that learns with reinforcement learning.
+
+    Bera et al., "Pythia: A Customizable Hardware Prefetching Framework
+    Using Online Reinforcement Learning", MICRO 2021,
+    https://arxiv.org/abs/2109.12021
+
+    This is the Pythia module of the 4th Data Prefetching Championship
+    (CMU-SAFARI/ChampSim, prefetcher/pythia). The parameters default to
+    that module's values, except high_bandwidth_level: its default, 3,
+    is the 2-bit equivalent of the module's threshold of 12 on its
+    16-level scale. It is meant for the L2, where it observes every load
+    and prefetch that the L1s send it. With Ruby/CHI, set
+    upstream_prefetch_trains_prefetcher on the cache so that the
+    prefetches of an upper level reach it. On Ruby/CHI the prefetcher
+    does not see software prefetches, which the classic caches report as
+    loads.
+
+    Stores, writebacks, instruction fetches and page-table walks are
+    never shown to the agent, which learns from loads and prefetches only.
+    Writes are not filtered by the base prefetcher (on_write is True), so
+    every write that it passes on reaches Pythia::notify and then
+    Queued::notify, as for any queued prefetcher: a store, which Ruby/CHI
+    reports as a write command, and a writeback squash the queued
+    prefetches of their block. The base prefetcher still drops clean
+    evicts and clean writebacks (CleanEvict, WritebackClean).
+    """
+
+    type = "PythiaPrefetcher"
+    cxx_class = "gem5::prefetch::Pythia"
+    cxx_header = "mem/cache/prefetch/pythia.hh"
+
+    # The agent learns from every demand load, hit or miss, and from the
+    # prefetches of the level above, as the module does. Writes are not
+    # filtered here (on_write stays True): every write that the base
+    # prefetcher passes on reaches Pythia::notify, which keeps it away from
+    # the agent itself, and then Queued::notify, which squashes the queued
+    # prefetches of its block, as for any queued prefetcher.
+    prefetch_on_access = True
+    prefetch_on_pf_hit = False
+    # Pythia is a data prefetcher: the DPC4 module sees no instruction
+    # fetches
+    on_inst = False
+
+    alpha = Param.Float(0.006508802942367162, "Learning rate")
+    gamma = Param.Float(0.556300959940946, "Discount factor")
+    epsilon = Param.Float(
+        0.0018228444309622588, "Probability of choosing a random action"
+    )
+    seed = Param.UInt32(200, "Seed of the exploration random numbers")
+    actions = VectorParam.Int(
+        [1, 3, 4, 5, 10, 11, 12, 22, 23, 30, 32, -1, -3, -6, 0],
+        "Block deltas the agent chooses from, 0 meaning no prefetch",
+    )
+
+    signature_table_size = Param.Unsigned(
+        64, "Pages whose access history is kept"
+    )
+    prefetch_tracker_size = Param.Unsigned(
+        256, "Actions kept until they are rewarded and trained on"
+    )
+    action_tracker_size = Param.Unsigned(
+        2, "Actions remembered per page to choose the prefetch degree"
+    )
+
+    reward_correct_timely = Param.Int(
+        20, "Reward when the block was demanded after it was filled"
+    )
+    reward_correct_untimely = Param.Int(
+        12, "Reward when the block was demanded before it was filled"
+    )
+    reward_incorrect = Param.Int(-8, "Reward when the block was not demanded")
+    reward_none = Param.Int(-4, "Reward when the action was no prefetch")
+    reward_out_of_bounds = Param.Int(
+        -12, "Reward when the delta pointed outside the page"
+    )
+
+    high_bandwidth_reward_correct_timely = Param.Int(
+        20,
+        "Reward when the block was demanded after it was filled, at high "
+        "bandwidth",
+    )
+    high_bandwidth_reward_correct_untimely = Param.Int(
+        12,
+        "Reward when the block was demanded before it was filled, at high "
+        "bandwidth",
+    )
+    high_bandwidth_reward_incorrect = Param.Int(
+        -14, "Reward when the block was not demanded, at high bandwidth"
+    )
+    high_bandwidth_reward_none = Param.Int(
+        -2, "Reward when the action was no prefetch, at high bandwidth"
+    )
+    high_bandwidth_reward_out_of_bounds = Param.Int(
+        -12,
+        "Reward when the delta pointed outside the page, at high bandwidth",
+    )
+
+    degree_thresholds = VectorParam.Int(
+        [1, 3, 8],
+        "Ascending limits of the confidence of an action on its page: "
+        "degrees[i] applies up to limit i, the last degree beyond them; an "
+        "action not yet tracked on its page has degree 1",
+    )
+    degrees = VectorParam.Int(
+        [1, 2, 4, 6],
+        "Prefetch degrees, from 1 to 64, one more than degree_thresholds",
+    )
+    high_bandwidth_degree_thresholds = VectorParam.Int(
+        [1, 3, 8], "degree_thresholds at high bandwidth"
+    )
+    high_bandwidth_degrees = VectorParam.Int(
+        [1, 2, 4, 6], "degrees at high bandwidth, from 1 to 64"
+    )
+
+    num_tilings = VectorParam.Unsigned(
+        [3, 3],
+        "Tilings of the Q-table of the PC feature and of the PC and delta "
+        "feature",
+    )
+    num_tiles = VectorParam.Unsigned(
+        [128, 128],
+        "Tiles of each tiling of the Q-table of the PC feature and of the "
+        "PC and delta feature",
+    )
+
+    high_bandwidth_level = Param.Unsigned(
+        3,
+        "Memory bandwidth level, 0 to 3, from which the bandwidth is high; "
+        "4 never",
+    )
+
+
 class SmsPrefetcher(QueuedPrefetcher):
     # Paper: https://web.eecs.umich.edu/~twenisch/papers/isca06.pdf
     type = "SmsPrefetcher"

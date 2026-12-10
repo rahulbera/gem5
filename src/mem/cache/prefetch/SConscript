@@ -37,7 +37,7 @@ SimObject('Prefetcher.py', sim_objects=[
     'DeltaCorrelatingPredictionTables', 'DCPTPrefetcher',
     'IrregularStreamBufferPrefetcher', 'SlimAMPMPrefetcher',
     'BOPPrefetcher', 'SBOOEPrefetcher', 'STeMSPrefetcher', 'PIFPrefetcher',
-    'FetchDirectedPrefetcher'
+    'FetchDirectedPrefetcher', 'PythiaPrefetcher'
     ])
 
 Source('access_map_pattern_matching.cc')
@@ -48,6 +48,19 @@ Source('delta_correlating_prediction_tables.cc')
 Source('irregular_stream_buffer.cc')
 Source('indirect_memory.cc')
 Source('pif.cc')
+Source('pythia.cc')
+
+# The Q-value arithmetic of the Pythia algorithm is bit-exact with the DPC4
+# module, which, built for baseline x86-64, has no fused multiply-add and
+# rounds every product and sum separately. Compilers that contract by
+# default (GCC and Clang) would fuse the SARSA update into fused
+# multiply-adds on targets that have them and change the Q-values.
+pythia_flags = {'CCFLAGS': ['-ffp-contract=off']}
+Source('pythia_agent.cc', tags='pythia algorithm', append=pythia_flags)
+Source('pythia_feature_knowledge.cc',
+    tags=['pythia algorithm', 'pythia engine'], append=pythia_flags)
+Source('pythia_learning_engine.cc',
+    tags=['pythia algorithm', 'pythia engine'], append=pythia_flags)
 Source('queued.cc')
 Source('sbooe.cc')
 Source('sms.cc')
@@ -58,3 +71,11 @@ Source('spatio_temporal_memory_streaming.cc')
 Source('stride.cc')
 Source('tagged.cc')
 Source('fdp.cc')
+
+GTest('pythia_learning_engine.test', 'pythia_learning_engine.test.cc',
+    with_tag('pythia engine'))
+# The agent test recomputes the SARSA update, so it needs the same flag.
+GTest('pythia_agent.test',
+    Source('pythia_agent.test.cc', tags=[], tag_gem5_lib=False,
+           append=pythia_flags),
+    with_tag('pythia algorithm'))

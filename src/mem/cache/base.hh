@@ -342,6 +342,9 @@ class BaseCache : public ClockedObject
         bool inMissQueue(Addr addr, bool is_secure) const override
         { return cache.inMissQueue(addr, is_secure); }
 
+        bool isMissQueueFull() const override
+        { return cache.isMissQueueFull(); }
+
         bool coalesce() const override
         { return cache.coalesce(); }
 
@@ -1266,6 +1269,10 @@ class BaseCache : public ClockedObject
 
     bool inMissQueue(Addr addr, bool is_secure) const {
         return mshrQueue.findMatch(addr, is_secure);
+    }
+
+    bool isMissQueueFull() const {
+        return mshrQueue.isFull();
     }
 
     void incMissCount(PacketPtr pkt)

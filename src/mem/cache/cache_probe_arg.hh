@@ -68,6 +68,9 @@ struct CacheAccessor
     /** Determine if address is in cache miss queue */
     virtual bool inMissQueue(Addr addr, bool is_secure) const = 0;
 
+    /** Determine if cache miss queue is full */
+    virtual bool isMissQueueFull() const { return false; }
+
     /** Determine if cache is coalescing writes */
     virtual bool coalesce() const = 0;
 };

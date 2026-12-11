@@ -33,6 +33,7 @@ SimObject('Prefetcher.py', sim_objects=[
     'StridePrefetcherHashedSetAssociative', 'StridePrefetcher',
     'SmsPrefetcher', 'TaggedPrefetcher', 'IndirectMemoryPrefetcher',
     'SignaturePathPrefetcher', 'SignaturePathPrefetcherV2',
+    'SignaturePathPPFPrefetcher',
     'AccessMapPatternMatching', 'AMPMPrefetcher',
     'DeltaCorrelatingPredictionTables', 'DCPTPrefetcher',
     'IrregularStreamBufferPrefetcher', 'SlimAMPMPrefetcher',
@@ -65,6 +66,8 @@ Source('queued.cc')
 Source('sbooe.cc')
 Source('sms.cc')
 Source('signature_path.cc')
+Source('signature_path_ppf.cc')
+Source('signature_path_ppf_engine.cc', tags='spp ppf algorithm')
 Source('signature_path_v2.cc')
 Source('slim_ampm.cc')
 Source('spatio_temporal_memory_streaming.cc')
@@ -79,3 +82,5 @@ GTest('pythia_agent.test',
     Source('pythia_agent.test.cc', tags=[], tag_gem5_lib=False,
            append=pythia_flags),
     with_tag('pythia algorithm'))
+GTest('signature_path_ppf.test', 'signature_path_ppf.test.cc',
+    with_tag('spp ppf algorithm'))

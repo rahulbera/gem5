@@ -372,6 +372,88 @@ class SignaturePathPrefetcherV2(SignaturePathPrefetcher):
     )
 
 
+class SignaturePathPPFPrefetcher(QueuedPrefetcher):
+    """Signature Path Prefetcher with Perceptron-Based Prefetch Filtering.
+
+    Bhatia et al., "Perceptron-Based Prefetch Filtering", ISCA 2019.
+
+    Ported from the SPP+PPF module of CMU-SAFARI/Pythia
+    (prefetcher/ppf_dev*). Parameters default to that module's values.
+
+    In gem5 Classic caches, this prefetcher requires a ``mostly_incl`` cache:
+    ``mostly_excl`` invalidates clean lines inside ``access()`` before
+    ``ppHit`` fires, which would invoke ``notifyEvict()`` before the demand
+    hit is observed.
+    """
+
+    type = "SignaturePathPPFPrefetcher"
+    cxx_class = "gem5::prefetch::SignaturePathPPF"
+    cxx_header = "mem/cache/prefetch/signature_path_ppf.hh"
+
+    prefetch_on_access = True
+    prefetch_on_pf_hit = False
+    on_miss = False
+    on_inst = False
+    on_write = True
+    cache_snoop = True
+
+    signature_table_entries = Param.Unsigned(
+        256, "Number of entries in the signature table"
+    )
+    signature_table_tag_bits = Param.Unsigned(
+        16, "Tag width of signature table entries, in bits"
+    )
+    pattern_table_sets = Param.Unsigned(
+        2048, "Number of sets in the pattern table"
+    )
+    pattern_table_ways = Param.Unsigned(
+        4, "Number of delta ways per pattern table set"
+    )
+    pattern_counter_bits = Param.Unsigned(
+        4, "Width of pattern table saturating counters, in bits"
+    )
+    global_history_register_entries = Param.Unsigned(
+        8, "Number of entries in the global history register"
+    )
+    perceptron_threshold_high = Param.Int(
+        -5, "Perceptron sum threshold to issue an L2 prefetch"
+    )
+    perceptron_threshold_low = Param.Int(
+        -15, "Perceptron sum threshold to continue lookahead"
+    )
+    training_threshold_positive = Param.Int(
+        90, "Upper perceptron sum bound for reinforcement training"
+    )
+    training_threshold_negative = Param.Int(
+        -80, "Lower perceptron sum bound for reinforcement training"
+    )
+    weight_bits = Param.Unsigned(5, "Bit width of signed perceptron weights")
+    prefetch_table_index_bits = Param.Unsigned(
+        10, "Index bit width of the prefetch filter table"
+    )
+    prefetch_table_tag_bits = Param.Unsigned(
+        6, "Tag bit width of the prefetch filter table"
+    )
+    reject_table_index_bits = Param.Unsigned(
+        10, "Index bit width of the reject filter table"
+    )
+    reject_table_tag_bits = Param.Unsigned(
+        8, "Tag bit width of the reject filter table"
+    )
+    recent_pages = Param.Unsigned(
+        6, "Number of recent pages tracked for per-page prefetch budgeting"
+    )
+    max_candidates = Param.Unsigned(
+        100, "Maximum accepted lookahead candidates per observed access"
+    )
+    reject_table_candidate_limit = Param.Unsigned(
+        32, "Maximum candidate count eligible to record in the reject table"
+    )
+    accuracy_counter_bits = Param.Unsigned(
+        10, "Bit width of the global prefetch accuracy counters"
+    )
+
+
 class AccessMapPatternMatching(ClockedObject):
     type = "AccessMapPatternMatching"
     cxx_class = "gem5::prefetch::AccessMapPatternMatching"

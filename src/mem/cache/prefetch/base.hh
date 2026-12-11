@@ -135,6 +135,8 @@ class Base : public ClockedObject
         Addr paddress;
         /** Whether this event comes from a cache miss */
         bool cacheMiss;
+        /** Whether this event comes from an instruction fetch */
+        bool instFetch;
         /** Pointer to the associated request data */
         uint8_t *data;
 
@@ -220,6 +222,15 @@ class Base : public ClockedObject
         bool isCacheMiss() const
         {
             return cacheMiss;
+        }
+
+        /**
+         * Check if this event comes from an instruction fetch
+         * @return true if this event comes from an instruction fetch
+         */
+        bool isInstFetch() const
+        {
+            return instFetch;
         }
 
         /**

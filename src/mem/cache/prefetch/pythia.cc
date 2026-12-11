@@ -244,9 +244,9 @@ Pythia::notify(const CacheAccessProbeArg &acc, const PrefetchInfo &pfi)
 
     // Requests made by a prefetcher of an upper level. A writeback of a
     // block that such a prefetcher brought in carries the same task id,
-    // so only reads count.
+    // so only data reads count.
     const bool upper_prefetch =
-        pkt->cmd.isRead() &&
+        pkt->cmd.isRead() && !pkt->req->isInstFetch() &&
         pkt->req->taskId() == context_switch_task_id::Prefetcher;
 
     Observing kind;
